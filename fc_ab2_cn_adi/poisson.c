@@ -149,7 +149,6 @@ static void cn_x_sweep(
     double *sol = (double*)malloc(M * sizeof(double));
 
     double alpha_x = nu * dt / (2.0 * dx * dx);
-    double alpha_y = nu * dt / (2.0 * dy * dy);
 
     for (int j = 1; j < ny - 1; j++) {
         for (int i = 0; i < M; i++) {
@@ -157,6 +156,11 @@ static void cn_x_sweep(
             b[i] = 1.0 + 2.0 * alpha_x;
             c[i] = -alpha_x;
         }
+        // 벽면 경계조건을 음해법에 반영: phi_ghost = 2*phi_wall - phi_inner
+        double wall_w = 0.5 * (phi_old[0][j] + phi_old[1][j]);
+        double wall_e = 0.5 * (phi_old[nx-1][j] + phi_old[nx-2][j]);
+        b[0]   += alpha_x;
+        b[M-1] += alpha_x;
 
         // Calculate RHS of the equation
         for (int i_idx = 0; i_idx < M; i_idx++) {
@@ -164,20 +168,26 @@ static void cn_x_sweep(
             double conv_ab2 = 0.5 * (3.0 * N_phi[i][j] - N_phi_old[i][j]);
             double lap_y_old = (phi_old[i][j+1] - 2*phi_old[i][j] + phi_old[i][j-1]) / (dy*dy);
 
-            d[i_idx] = phi_old[i][j] - dt * conv_ab2 + 0.5 * dt * nu * lap_y_old;
+            // 대류항은 두 half-step에 dt/2씩 나누어 넣어야 2차 정확도가 유지된다
+            d[i_idx] = phi_old[i][j] - 0.5 * dt * conv_ab2 + 0.5 * dt * nu * lap_y_old;
         }
+        d[0]   += 2.0 * alpha_x * wall_w;
+        d[M-1] += 2.0 * alpha_x * wall_e;
 
         tdma(M, a, b, c, d, sol);
 
         for (int i_idx = 0; i_idx < M; i_idx++) {
             phi_tilde[i_idx + 1][j] = sol[i_idx];
         }
+        // y-sweep의 x방향 라플라시안에서 사용할 ghost 셀
+        phi_tilde[0][j]    = 2.0 * wall_w - phi_tilde[1][j];
+        phi_tilde[nx-1][j] = 2.0 * wall_e - phi_tilde[nx-2][j];
     }
     free(a); free(b); free(c); free(d); free(sol);
 }
 
 static void cn_y_sweep(
-    double **phi_old, double **phi_tilde,
+    double **phi_old, double **N_phi, double **N_phi_old, double **phi_tilde,
     double dx, double dy, double dt, double nu, int nx, int ny,
     double **phi_new
 ) {
@@ -190,7 +200,6 @@ static void cn_y_sweep(
     double *d = (double*)malloc(M * sizeof(double));
     double *sol = (double*)malloc(M * sizeof(double));
 
-    double alpha_x = nu * dt / (2.0 * dx * dx);
     double alpha_y = nu * dt / (2.0 * dy * dy);
     
     for (int i = 1; i < nx - 1; i++) {
@@ -199,12 +208,20 @@ static void cn_y_sweep(
             b[j] = 1.0 + 2.0 * alpha_y;
             c[j] = -alpha_y;
         }
+        // 벽면 경계조건 (상단은 moving lid 속도가 그대로 반영된다)
+        double wall_s = 0.5 * (phi_old[i][0] + phi_old[i][1]);
+        double wall_n = 0.5 * (phi_old[i][ny-1] + phi_old[i][ny-2]);
+        b[0]   += alpha_y;
+        b[M-1] += alpha_y;
 
         for (int j_idx = 0; j_idx < M; j_idx++) {
             int j = j_idx + 1;
-            double lap_x_tilde = (phi_tilde[i+1][j+1] - 2.0*phi_tilde[i][j] + phi_tilde[i-1][j]) / (dx*dx);
-            d[j_idx] = phi_tilde[i][j] + 0.5 * dt * nu * lap_x_tilde;
+            double conv_ab2 = 0.5 * (3.0 * N_phi[i][j] - N_phi_old[i][j]);
+            double lap_x_tilde = (phi_tilde[i+1][j] - 2.0*phi_tilde[i][j] + phi_tilde[i-1][j]) / (dx*dx);
+            d[j_idx] = phi_tilde[i][j] - 0.5 * dt * conv_ab2 + 0.5 * dt * nu * lap_x_tilde;
         }
+        d[0]   += 2.0 * alpha_y * wall_s;
+        d[M-1] += 2.0 * alpha_y * wall_n;
 
         tdma(M, a, b, c, d, sol);
 
@@ -238,13 +255,13 @@ void cn_diffusion_adi(
     // 1. Predictor step (implicit in x)
     cn_x_sweep(u_old, N_u, N_u_old, dx, dy, dt, nu, nx, ny, u_tilde);
     // 2. Corrector step (implicit in y)
-    cn_y_sweep(u_old, u_tilde, dx, dy, dt, nu, nx, ny, u_star);
+    cn_y_sweep(u_old, N_u, N_u_old, u_tilde, dx, dy, dt, nu, nx, ny, u_star);
 
     // --- Process v-momentum ---
     // 1. Predictor step (implicit in x)
     cn_x_sweep(v_old, N_v, N_v_old, dx, dy, dt, nu, nx, ny, v_tilde);
     // 2. Corrector step (implicit in y)
-    cn_y_sweep(v_old, v_tilde, dx, dy, dt, nu, nx, ny, v_star);
+    cn_y_sweep(v_old, N_v, N_v_old, v_tilde, dx, dy, dt, nu, nx, ny, v_star);
 
     for (int i = 0; i < nx; i++) {
         free(u_tilde[i]);

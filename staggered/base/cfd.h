@@ -10,22 +10,22 @@
 
 #define SQUARE(X) ((X) * (X))
 
-double x[NX+1];
-double y[NY+1];
+extern double x[NX+1];
+extern double y[NY+1];
 
-double xc[NX+2];
-double yc[NY+2];
+extern double xc[NX+2];
+extern double yc[NY+2];
 
-double u_hat[NX+1][NY+2]; // x 방향 중간 속도 변화량
-double v_hat[NX+2][NY+1]; // y 방향 중간 속도 변화량
+extern double u_hat[NX+1][NY+2]; // x 방향 중간 속도 변화량
+extern double v_hat[NX+2][NY+1]; // y 방향 중간 속도 변화량
 
 // 다음 step 계산 후 값 삭제 방지
-double u_temp[NX+1][NY+2];
-double v_temp[NX+2][NY+1];
-double p_temp[NX+2][NY+2];
+extern double u_temp[NX+1][NY+2];
+extern double v_temp[NX+2][NY+1];
+extern double p_temp[NX+2][NY+2];
 
-double conxold[NX][NY];
-double conyold[NX][NY];
+extern double conxold[NX][NY];
+extern double conyold[NX][NY];
 
 // 초기 조건 설정 함수
 void initialize(double u[NX+1][NY+2], double v[NX+2][NY+1], double p[NX+2][NY+2]);

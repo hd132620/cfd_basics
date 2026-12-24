@@ -1,14 +1,33 @@
 #include "cfd.h"
 
+// 격자 좌표 및 작업 배열 (cfd.h에서 extern 선언)
+double x[NX+1];
+double y[NY+1];
+double xc[NX+2];
+double yc[NY+2];
+
+double u_hat[NX+1][NY+2];
+double v_hat[NX+2][NY+1];
+
+double u_temp[NX+1][NY+2];
+double v_temp[NX+2][NY+1];
+double p_temp[NX+2][NY+2];
+
+double conxold[NX][NY];
+double conyold[NX][NY];
+
 void initialize(double u[NX+1][NY+2], double v[NX+2][NY+1], double p[NX+2][NY+2]) {
   // 초기 조건 설정
-  for (int i = 0; i < NX; ++i) {
-    for (int j = 0; j < NY; ++j) {
+  // 변수마다 배열 크기가 다르므로 ghost 셀까지 각각 초기화한다
+  for (int i = 0; i < NX + 1; ++i)
+    for (int j = 0; j < NY + 2; ++j)
       u[i][j] = 0.0;
+  for (int i = 0; i < NX + 2; ++i)
+    for (int j = 0; j < NY + 1; ++j)
       v[i][j] = 0.0;
+  for (int i = 0; i < NX + 2; ++i)
+    for (int j = 0; j < NY + 2; ++j)
       p[i][j] = 0.0;
-    }
-  }
   setGridPosition(G);
   setBoundaryConditions(u, v, p); // 경계 조건 설정
 }
@@ -110,13 +129,22 @@ void setBoundaryConditions(double u[NX+1][NY+2], double v[NX+2][NY+1],
 void updateIntermediateVelocity(double u[NX+1][NY+2], double v[NX+2][NY+1],
                                 double p[NX+2][NY+2]) {
 
+  // staggered 격자에서는 u, v의 저장 위치가 다르므로 플럭스를 검사체적의
+  // 면 위치로 보간한 뒤 곱해야 한다 (2차 중심 차분).
   // 중간 속도 갱신
   for (int i = 1; i <= NX - 1; ++i) {
     for (int j = 1; j <= NY; ++j) {
+      // u[i][j]의 검사체적: 동/서 면은 셀 중심, 남/북 면은 셀 모서리
+      double ue = 0.5 * (u[i][j] + u[i + 1][j]);
+      double uw = 0.5 * (u[i - 1][j] + u[i][j]);
+      double un = 0.5 * (u[i][j] + u[i][j + 1]);
+      double us = 0.5 * (u[i][j - 1] + u[i][j]);
+      double vn = 0.5 * (v[i][j] + v[i + 1][j]);
+      double vs = 0.5 * (v[i][j - 1] + v[i + 1][j - 1]);
       u_hat[i][j] =
           u[i][j] +
-          DT * (-((SQUARE(u[i][j]) - SQUARE(u[i - 1][j])) / (1.0/(double)NX) +
-                  (u[i][j] * v[i][j] - u[i][j - 1] * v[i][j - 1]) / (1.0/(double)NY)) +
+          DT * (-((SQUARE(ue) - SQUARE(uw)) / (1.0/(double)NX) +
+                  (un * vn - us * vs) / (1.0/(double)NY)) +
                     ((u[i + 1][j] - 2.0 * u[i][j] + u[i - 1][j]) *
                          ((double)(NX*NX)) +
                      (u[i][j + 1] - 2.0 * u[i][j] + u[i][j - 1]) *
@@ -132,10 +160,17 @@ void updateIntermediateVelocity(double u[NX+1][NY+2], double v[NX+2][NY+1],
   }
   for (int i = 1; i <= NX; ++i) {
     for (int j = 1; j <= NY - 1; ++j) {
+      // v[i][j]의 검사체적: 남/북 면은 셀 중심, 동/서 면은 셀 모서리
+      double ue = 0.5 * (u[i][j] + u[i][j + 1]);
+      double uw = 0.5 * (u[i - 1][j] + u[i - 1][j + 1]);
+      double ve = 0.5 * (v[i][j] + v[i + 1][j]);
+      double vw = 0.5 * (v[i - 1][j] + v[i][j]);
+      double vn = 0.5 * (v[i][j] + v[i][j + 1]);
+      double vs = 0.5 * (v[i][j - 1] + v[i][j]);
       v_hat[i][j] =
           v[i][j] +
-          DT * (-((u[i][j] * v[i][j] - u[i - 1][j] * v[i - 1][j]) / (1.0/(double)NX) +
-                  (SQUARE(v[i][j]) - SQUARE(v[i][j - 1])) / (1.0/(double)NY)) +
+          DT * (-((ue * ve - uw * vw) / (1.0/(double)NX) +
+                  (SQUARE(vn) - SQUARE(vs)) / (1.0/(double)NY)) +
                 1.0 / Re *
                     (
                       (v[i + 1][j] - 2.0 * v[i][j] + v[i - 1][j]) /
@@ -349,21 +384,24 @@ void updatePressureField(double u[NX+1][NY+2], double v[NX+2][NY+1], double p[NX
   // Clean up
   VecDestroy(&x_petsc);
   VecDestroy(&b);
+  MatDestroy(&A);
+  KSPDestroy(&ksp);
   DMDestroy(&da);
 }
 
 void updateVelocityField(double u[NX+1][NY+2], double v[NX+2][NY+1], double p[NX+2][NY+2]) {
   // 속도 갱신
+  // u[i][j]는 압력 셀 i와 i+1 사이, v[i][j]는 j와 j+1 사이의 면에 있다
   for (int i = 1; i <= NX - 1; ++i) {
     for (int j = 1; j <= NY; ++j) {
       u[i][j] =
-          u_hat[i][j] - DT * (p[i][j] - p[i - 1][j]) / (1.0/(double)NX);
+          u_hat[i][j] - DT * (p[i + 1][j] - p[i][j]) / (1.0/(double)NX);
     }
   }
   for (int i = 1; i <= NX; ++i) {
     for (int j = 1; j <= NY - 1; ++j) {
       v[i][j] =
-          v_hat[i][j] - DT * (p[i][j] - p[i][j - 1]) / (1.0/(double)NY);
+          v_hat[i][j] - DT * (p[i][j + 1] - p[i][j]) / (1.0/(double)NY);
     }
   }
 }

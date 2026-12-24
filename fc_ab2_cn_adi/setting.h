@@ -21,8 +21,6 @@
 #define NXNY (NX*NY)
 #define ONE_AXIS(X,Y) (((Y)*(NX))+(X))
 
-double ** solution;
-
 void print_result(double ** solution);
 void print_file(double ** solution, int number);
 void print_both(FILE *fp, const char *format, ...);

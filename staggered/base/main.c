@@ -36,7 +36,7 @@ int main(int argc, char *argv[]) {
     printf("Tol : %.6lf%% < %.2lf%%\n ", absError * 100, tol * 100);
     t += 1;
     // return 0;
-  } while (absError <= tol && t <= TMAX); 
+  } while (absError <= tol && t < TMAX); 
     printMatrix(NX+1, NY+2, u);
 
   // PETSc finalization

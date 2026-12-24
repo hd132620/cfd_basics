@@ -24,7 +24,7 @@ void print_file(double **solution, int number) {
 
     for (int j = 0; j < NY; j++) {
         for (int i = 0; i < NX; i++) {
-            fprintf(fp, "%lf ", solution[j][i]);
+            fprintf(fp, "%lf ", solution[i][j]);
         }
         fprintf(fp, "\n");
     }
@@ -45,8 +45,8 @@ void print_vtk_file(double **field, int step, const char *varname) {
     const int pNY = NY - 2;
     
     // 물리적 격자 간격
-    const double dx = 1.0 / (pNX - 1);
-    const double dy = 1.0 / (pNY - 1);
+    const double dx = 1.0 / pNX;
+    const double dy = 1.0 / pNY;
 
     // VTK header
     fprintf(fp, "# vtk DataFile Version 3.0\n");
@@ -57,8 +57,8 @@ void print_vtk_file(double **field, int step, const char *varname) {
     // 물리적 격자점 수로 DIMENSIONS 설정
     fprintf(fp, "DIMENSIONS %d %d 1\n", pNX, pNY);
     
-    // 물리적 원점과 격자 간격 설정
-    fprintf(fp, "ORIGIN 0.0 0.0 0.0\n");
+    // 첫 셀 중심(dx/2, dy/2)을 원점으로, 격자 간격 설정
+    fprintf(fp, "ORIGIN %e %e 0.0\n", 0.5 * dx, 0.5 * dy);
     fprintf(fp, "SPACING %e %e 1.0\n", dx, dy);
     
     // 데이터 속성 (물리적 점의 개수)
@@ -89,8 +89,8 @@ void print_vtk_scalar(const char* varname, int step, double** field) {
     const int pNX = NX - 2;
     const int pNY = NY - 2;
     
-    const double dx = 1.0 / (pNX - 1);
-    const double dy = 1.0 / (pNY - 1);
+    const double dx = 1.0 / pNX;
+    const double dy = 1.0 / pNY;
 
     // --- VTK Header ---
     fprintf(fp, "# vtk DataFile Version 3.0\n");
@@ -101,8 +101,8 @@ void print_vtk_scalar(const char* varname, int step, double** field) {
     // 물리적 격자점 수로 DIMENSIONS 설정
     fprintf(fp, "DIMENSIONS %d %d 1\n", pNX, pNY);
     
-    // 물리적 원점과 격자 간격 설정
-    fprintf(fp, "ORIGIN 0.0 0.0 0.0\n");
+    // 첫 셀 중심(dx/2, dy/2)을 원점으로, 격자 간격 설정
+    fprintf(fp, "ORIGIN %e %e 0.0\n", 0.5 * dx, 0.5 * dy);
     fprintf(fp, "SPACING %e %e 1.0\n", dx, dy);
     
     // 데이터 속성 (물리적 점의 개수)
@@ -132,8 +132,8 @@ void print_vtk_vector(const char* varname, int step, double** u, double** v) {
     const int pNX = NX - 2;
     const int pNY = NY - 2;
     
-    const double dx = 1.0 / (pNX - 1);
-    const double dy = 1.0 / (pNY - 1);
+    const double dx = 1.0 / pNX;
+    const double dy = 1.0 / pNY;
 
     // --- VTK Header ---
     fprintf(fp, "# vtk DataFile Version 3.0\n");
@@ -142,7 +142,7 @@ void print_vtk_vector(const char* varname, int step, double** u, double** v) {
     fprintf(fp, "DATASET STRUCTURED_POINTS\n");
     
     fprintf(fp, "DIMENSIONS %d %d 1\n", pNX, pNY);
-    fprintf(fp, "ORIGIN 0.0 0.0 0.0\n");
+    fprintf(fp, "ORIGIN %e %e 0.0\n", 0.5 * dx, 0.5 * dy);
     fprintf(fp, "SPACING %e %e 1.0\n", dx, dy);
     
     fprintf(fp, "POINT_DATA %d\n", pNX * pNY);
