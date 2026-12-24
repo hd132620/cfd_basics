@@ -5,13 +5,13 @@ import meshio
 import matplotlib.pyplot as plt
 
 # ─ 사용자 설정 ─
-vtk_dir = "/Users/eunchan/workspace/HW4/outputs"
+vtk_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "outputs")
 varname = "velocity"  # C 코드에서 print_vtk_vector() 호출 시 사용한 varname
-Re = 500  # 동일하게 _CONST_Re 값
+Re = 100  # 동일하게 _CONST_Re 값
 step_interval = 10  # 몇 스텝 간격으로 뽑을지
 
 # 파일명 패턴: e.g. velocity_Re100_t0000.vtk
-pattern = re.compile(rf"{varname}_Re{Re}_t(\d{{4}})\.vtk")
+pattern = re.compile(rf"{varname}_Re{Re}_t(\d{{4,}})\.vtk")
 
 iterations = []
 residuals_u = []
@@ -20,7 +20,8 @@ residuals_v = []
 prev_u = None
 prev_v = None
 
-for fname in sorted(os.listdir(vtk_dir)):
+# 10000 스텝부터 자릿수가 늘어나므로 (길이, 이름) 순으로 정렬
+for fname in sorted(os.listdir(vtk_dir), key=lambda f: (len(f), f)):
     m = pattern.match(fname)
     if not m:
         continue

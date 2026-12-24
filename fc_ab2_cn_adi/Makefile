@@ -14,9 +14,9 @@ $(TARGET): $(OBJECTS)
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-setting.o: setting.h
-navier_stokes.o : setting.h navier_stokes.h
-poisson.o : poisson.h
+# setting.h와 navier_stokes.h는 서로를 include하므로 모든 오브젝트가 둘 다에 의존한다
+$(OBJECTS): setting.h navier_stokes.h
+navier_stokes.o poisson.o: poisson.h
 
 run: $(TARGET)
 	./$(TARGET)

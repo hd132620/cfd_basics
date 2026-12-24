@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <sys/stat.h>
 
 // 전역 변수: u, v, p (cell-centered)
 double **u = NULL, **v = NULL, **p = NULL;
@@ -21,7 +22,7 @@ void ns_init(void) {
         for (int j = 0; j < NY; j++) {
             u[i][j] = 0.0;
             v[i][j] = 0.0;
-            p[i][j] = 1.0;
+            p[i][j] = 0.0;
         }
     }
     // ghost 셀 경계조건 (no-slip / moving lid)
@@ -53,10 +54,11 @@ void ns_print_results(const char *filename_u, const char *filename_v, const char
     FILE *fu = fopen(filename_u, "w");
     FILE *fv = fopen(filename_v, "w");
     FILE *fp = fopen(filename_p, "w");
-    double dx = 1.0/(NX-1), dy = 1.0/(NY-1);
+    // 양 끝 한 줄씩이 ghost 셀이므로 물리 영역은 (NX-2) x (NY-2)개의 셀이다
+    double dx = 1.0/(NX-2), dy = 1.0/(NY-2);
     for (int i = 0; i < NX; i++) {
         for (int j = 0; j < NY; j++) {
-            double x = i*dx, y = j*dy;
+            double x = (i-0.5)*dx, y = (j-0.5)*dy; // 셀 중심 좌표
             fprintf(fu, "%d %d %e %e %e\n", i, j, x, y, u[i][j]);
             fprintf(fv, "%d %d %e %e %e\n", i, j, x, y, v[i][j]);
             fprintf(fp, "%d %d %e %e %e\n", i, j, x, y, p[i][j]);
@@ -67,7 +69,10 @@ void ns_print_results(const char *filename_u, const char *filename_v, const char
 }
 
 void ns_solve(void) {
-    double dx = 1.0/(NX-1), dy = 1.0/(NY-1);
+    // 양 끝 한 줄씩이 ghost 셀이고 벽은 ghost/내부 셀 사이에 있으므로 dx = 1/(NX-2)
+    double dx = 1.0/(NX-2), dy = 1.0/(NY-2);
+
+    mkdir("outputs", 0755); // 결과 저장 디렉토리 (이미 있으면 무시)
 
     double **u_star   = (double **)malloc(NX * sizeof(double *));
     double **v_star   = (double **)malloc(NX * sizeof(double *));
@@ -90,14 +95,14 @@ void ns_solve(void) {
         u_old[i]    = (double *)calloc(NY, sizeof(double));
     }
     
-    // u_fc v_fc
-    double **u_fc = (double **)malloc((NX - 1) * sizeof(double *));
+    // face-centered 압력 구배 (dp/dx: 세로 face, dp/dy: 가로 face)
+    double **dpdx_fc = (double **)malloc((NX - 1) * sizeof(double *));
     for (int i = 0; i < NX - 1; i++) {
-        u_fc[i] = (double *)calloc(NY, sizeof(double));
+        dpdx_fc[i] = (double *)calloc(NY, sizeof(double));
     }
-    double **v_fc = (double **)malloc(NX * sizeof(double *));
+    double **dpdy_fc = (double **)malloc(NX * sizeof(double *));
     for (int i = 0; i < NX; i++) {
-        v_fc[i] = (double *)calloc(NY - 1, sizeof(double));
+        dpdy_fc[i] = (double *)calloc(NY - 1, sizeof(double));
     }
 
     for (int n = 1; n <= NT; n++) {
@@ -164,7 +169,7 @@ void ns_solve(void) {
         //-----------------------------------------------------
         for (int i = 1; i < NX-1; i++) {
             for (int j = 1; j < NY-1; j++) {
-                rhs[i][j] = 1.0 / DT 
+                rhs[i][j] = RHO / DT 
                             * ( (u_star[i+1][j] - u_star[i-1][j])/(2*dx)
                               + (v_star[i][j+1] - v_star[i][j-1])/(2*dy) );
             }
@@ -188,28 +193,22 @@ void ns_solve(void) {
         //-----------------------------------------------------
         for (int i = 0; i < NX - 1; i++) {
             for (int j = 1; j < NY - 1; j++) {
-                double u_star_face = 0.5 * (u_star[i][j] + u_star[i+1][j]);
-                double dp_dx_face = (p_prime[i+1][j] - p_prime[i][j]) / dx;
-
-                u_fc[i][j] = u_star_face 
-                        - (DT / RHO) * dp_dx_face;
+                dpdx_fc[i][j] = (p_prime[i+1][j] - p_prime[i][j]) / dx;
             }
         }
 
         for (int i = 1; i < NX - 1; i++) {
             for (int j = 0; j < NY - 1; j++) {
-                double v_star_face = 0.5 * (v_star[i][j] + v_star[i][j+1]);
-                double dp_dy_face = (p_prime[i][j+1] - p_prime[i][j]) / dy;
-
-                v_fc[i][j] = v_star_face 
-                        - (DT / RHO) * dp_dy_face;
+                dpdy_fc[i][j] = (p_prime[i][j+1] - p_prime[i][j]) / dy;
             }
         }
 
+        // face에서 셀 중심으로 평균하는 것은 압력 구배뿐이다. 속도(u_star)까지
+        // face로 보간했다가 되돌리면 매 스텝 dx^2/(4*DT) 크기의 인공 점성이 생긴다.
         for (int i = 1; i < NX-1; i++) {
             for (int j = 1; j < NY-1; j++) {
-                u[i][j] = 0.5 * (u_fc[i][j] + u_fc[i-1][j]);
-                v[i][j] = 0.5 * (v_fc[i][j] + v_fc[i][j-1]);
+                u[i][j] = u_star[i][j] - (DT / RHO) * 0.5 * (dpdx_fc[i][j] + dpdx_fc[i-1][j]);
+                v[i][j] = v_star[i][j] - (DT / RHO) * 0.5 * (dpdy_fc[i][j] + dpdy_fc[i][j-1]);
             }
         }
 
@@ -230,9 +229,10 @@ void ns_solve(void) {
         }
 
         // 압력 배열 업데이트
+        // 중간 속도 식에 압력 구배가 없으므로 p_prime은 증분이 아닌 압력 전체이다
         for (int i = 1; i < NX - 1; i++) {
             for (int j = 1; j < NY - 1; j++) {
-                p[i][j] += p_prime[i][j];
+                p[i][j] = p_prime[i][j];
             }
         }
         for (int j = 0; j < NY; j++) {
@@ -276,6 +276,11 @@ void ns_solve(void) {
         printf("Writing VTK file at step %d...\n", n);
         print_vtk_vector("velocity", n, u, v);
         print_vtk_scalar("pressure", n, p);
+
+        if (error < eps) {
+            printf("Steady state reached at step %d (residual %e < %e)\n", n, error, eps);
+            break;
+        }
     }
 
     for (int i = 0; i < NX; i++) {
@@ -288,11 +293,11 @@ void ns_solve(void) {
     free(u_old);
 
     for (int i = 0; i < NX - 1; i++) {
-        free(u_fc[i]);
+        free(dpdx_fc[i]);
     }
-    free(u_fc);
+    free(dpdx_fc);
     for (int i = 0; i < NX; i++) {
-        free(v_fc[i]);
+        free(dpdy_fc[i]);
     }
-    free(v_fc);
+    free(dpdy_fc);
 }
