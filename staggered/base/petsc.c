@@ -1,5 +1,10 @@
 #include "petsc.h"
 
+KSP ksp;
+DM da;
+Mat A;
+Vec x_petsc, b;
+
 int nx = NX, ny = NY;
 int MPIx = 1, MPIy = 1, MPIz = 1;
 int g = 2.0;
@@ -77,12 +82,13 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
     {
         for (i = 1; i <= NX; i++)
         {
-            // 1 ~ 30, 1 ~ 30
-            ae = 1.0 / (NX * NX);
-            aw = 1.0 / (NX * NX);
+            // -laplacian(p) = -div(u_hat)/DT, 계수는 1/dx^2 = NX^2, 1/dy^2 = NY^2
+            // (CG를 쓰려면 행렬이 양의 (준)정부호여야 하므로 양변에 -1을 곱한 형태)
+            ae = (double)NX * NX;
+            aw = (double)NX * NX;
 
-            an = 1.0 / (NY * NY);
-            as = 1.0 / (NY * NY);
+            an = (double)NY * NY;
+            as = (double)NY * NY;
 
             if (i == 1)
                 aw = 0.0;
@@ -99,7 +105,7 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
             matrow.j = j - 1;
 
             int cnt = 0;
-            matv[cnt] = -ap;
+            matv[cnt] = ap;
             matcol[cnt].i = i - 1;
             matcol[cnt].j = j - 1;  // p
             cnt++;
@@ -107,7 +113,7 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
             // Neumann
             if (i != 1)
             {
-                matv[cnt] = aw;
+                matv[cnt] = -aw;
                 matcol[cnt].i = i - 1 - 1;
                 matcol[cnt].j = j - 1;  // w
                 cnt++;
@@ -115,7 +121,7 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
 
             if (i != NX)
             {
-                matv[cnt] = ae;
+                matv[cnt] = -ae;
                 matcol[cnt].i = i + 1 - 1;
                 matcol[cnt].j = j - 1; // e
                 cnt++;
@@ -124,7 +130,7 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
             // Neumann
             if (j != 1)
             {
-                matv[cnt] = as;
+                matv[cnt] = -as;
                 matcol[cnt].i = i - 1;
                 matcol[cnt].j = j - 1 - 1;  // s
                 cnt++;
@@ -132,7 +138,7 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
             // if(j!=ny-2){
             if (j != NY)
             {
-                matv[cnt] = an;
+                matv[cnt] = -an;
                 matcol[cnt].i = i - 1;
                 matcol[cnt].j = j + 1 - 1;  // n
                 cnt++;
@@ -159,6 +165,12 @@ void petsc_matrixvector_init(Mat *A, Vec *x, Vec *b, DM da,
     // MatGetSize(*A, &m, &n);
     // PetscPrintf(PETSC_COMM_WORLD, "행렬의 행 수: %d, 열 수: %d\n", m, n);
 
+    // 모든 경계가 Neumann이라 압력은 상수만큼 미정이다 (상수 벡터 = null space)
+    MatNullSpace nullspace;
+    ierr = MatNullSpaceCreate(PETSC_COMM_WORLD, PETSC_TRUE, 0, NULL, &nullspace);
+    ierr = MatSetNullSpace(*A, nullspace);
+    ierr = MatNullSpaceDestroy(&nullspace);
+
     ierr = DMCreateGlobalVector(da, b);
     ierr = DMCreateGlobalVector(da, x);
 }
@@ -173,10 +185,9 @@ void petsc_ksp_init(KSP *ksp, Mat A)
     ierr = KSPCreate(PETSC_COMM_WORLD, ksp);
     ierr = KSPSetOperators(*ksp, A, A);
 
-    ierr = PCCreate(PETSC_COMM_WORLD, &pc);
-
     // ********** original ************
     ierr = KSPSetType(*ksp, KSPCG);
+    ierr = KSPSetInitialGuessNonzero(*ksp, PETSC_TRUE); // petsc_solve에서 넣는 이전 압력을 초기값으로 사용
     ierr = KSPSetTolerances(*ksp, tol_rel, PETSC_DEFAULT, PETSC_DEFAULT, max_iter);
     ierr = KSPSetFromOptions(*ksp);
     ierr = KSPSetUp(*ksp);

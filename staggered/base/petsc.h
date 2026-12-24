@@ -14,11 +14,10 @@
 #include "config.h"
 // #include "../include/halo_exchange.h"
 
-KSP ksp;
-DM da;
-Mat A;
-Vec x_petsc, b;
-PC pc;
+extern KSP ksp;
+extern DM da;
+extern Mat A;
+extern Vec x_petsc, b;
 
 extern int nx, ny, MPIx, MPIy, MPIz, g;
 

@@ -16,7 +16,9 @@
 #  This can be built by uncommenting the following two lines.
 #
 app : main.o cfd.o petsc.o 
-	mpicc -o $@ $^ $(LDLIBS)
+	mpicc $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+main.o cfd.o petsc.o : cfd.h petsc.h config.h
 #
 #  When linking in a multi-files with Fortran source files a.F90, b.c, and c.cxx
 #  You may need to use
